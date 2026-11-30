@@ -38,6 +38,13 @@ from laboratory.models import LabOrder, LabOrderStatus
 from laboratory.services import mark_sample_collected, record_test_result
 from pharmacy.services import add_medicine_and_batch, dispense_fefo_sale
 import sqlite3
+from billing.models import Invoice, InvoiceStatus
+from billing.views import _assert_staff_action_allowed, cancel_invoice as _unused_cancel_check  # noqa: F401
+from billing.services import create_invoice_with_items
+from ipd.models import IPDAdmission
+from laboratory.models import LabOrder
+from pharmacy.models import Medicine, MedicineBatch
+from tenants.services import provision_tenant
 
 from core.scoping import validate_patient_branch_alignment
 from licensing.models import LicenseStatus
@@ -665,13 +672,6 @@ def test_hospital_api_blocks_when_modules_disabled_and_allows_admin_create():
 
 @pytest.mark.django_db
 def test_wired_views_enforce_tenant_isolation_and_handle_actions():
-    from billing.models import Invoice, InvoiceStatus
-    from billing.views import cancel_invoice as _unused_cancel_check  # noqa: F401
-    from billing.services import create_invoice_with_items
-    from ipd.models import IPDAdmission
-    from laboratory.models import LabOrder
-    from pharmacy.models import Medicine, MedicineBatch
-    from tenants.services import provision_tenant
 
     tenant_a = provision_tenant(name="Alpha Care", slug="alpha-care")
     tenant_b = provision_tenant(name="Beta Care", slug="beta-care")
@@ -805,3 +805,52 @@ def test_wired_views_enforce_tenant_isolation_and_handle_actions():
         actor=user_a,
     )
     assert discharged_adm.status == AdmissionStatus.DISCHARGED
+
+@pytest.mark.django_db
+def test_staff_action_guard_blocks_cross_tenant_and_disallowed_role():
+    from tenants.services import provision_tenant
+
+    tenant_a = provision_tenant(name="Guard Alpha", slug="guard-alpha")
+    tenant_b = provision_tenant(name="Guard Beta", slug="guard-beta")
+
+    allowed_user = User.objects.create_user(
+        username="guard_admin_a",
+        password="StrongPassword123!",
+        role=UserRole.HOSPITAL_ADMIN,
+        tenant_id=tenant_a.id,
+    )
+    other_tenant_user = User.objects.create_user(
+        username="guard_admin_b",
+        password="StrongPassword123!",
+        role=UserRole.HOSPITAL_ADMIN,
+        tenant_id=tenant_b.id,
+    )
+    low_role_user = User.objects.create_user(
+        username="guard_patient_a",
+        password="StrongPassword123!",
+        role=UserRole.PATIENT,
+        tenant_id=tenant_a.id,
+    )
+
+    _assert_staff_action_allowed(
+        allowed_user,
+        tenant_a.id,
+        module_code="billing",
+        allowed_roles={UserRole.HOSPITAL_ADMIN},
+    )
+
+    with pytest.raises(PermissionError):
+        _assert_staff_action_allowed(
+            other_tenant_user,
+            tenant_a.id,
+            module_code="billing",
+            allowed_roles={UserRole.HOSPITAL_ADMIN},
+        )
+
+    with pytest.raises(PermissionError):
+        _assert_staff_action_allowed(
+            low_role_user,
+            tenant_a.id,
+            module_code="billing",
+            allowed_roles={UserRole.HOSPITAL_ADMIN},
+        )
