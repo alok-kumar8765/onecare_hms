@@ -85,3 +85,63 @@ def test_laboratory_cross_tenant_isolation():
     resp = client.get(reverse("api-lab-tests"))
     assert resp.status_code == 200
     assert resp.json() == []
+
+
+
+@pytest.mark.django_db
+def test_lab_order_rejection_blocks_verified_order_and_cancels_open_order():
+    from laboratory.models import LabOrderStatus
+    from laboratory.services import reject_lab_order
+
+    tenant = provision_tenant(
+        name="Lab Reject Hospital",
+        deployment_preset=DeploymentPreset.CLINIC_LAB,
+    )
+
+    patient, _ = register_patient(
+        tenant_id=tenant.id,
+        full_name="Rejection Test Patient",
+        phone_number="+919833333344",
+    )
+
+    hb_test = create_lab_test(
+        tenant_id=tenant.id,
+        code="HB-REJ",
+        name="Hemoglobin Rejection Test",
+        price=Decimal("250.00"),
+        reference_range="12.0 - 15.5",
+        unit="g/dL",
+        gst_rate_percent=Decimal("0.00"),
+    )
+
+    # Create an open order using the existing service.
+    open_order = create_lab_order(
+        tenant_id=tenant.id,
+        patient=patient,
+        test_ids=[str(hb_test.id)],
+    )
+
+    cancelled = reject_lab_order(
+        tenant_id=tenant.id,
+        order_id=open_order.id,
+        reason="Sample haemolysed",
+    )
+
+    assert cancelled.status == "CANCELLED"
+
+    # Create another order and verify it cannot be rejected.
+    verified_order = create_lab_order(
+        tenant_id=tenant.id,
+        patient=patient,
+        test_ids=[str(hb_test.id)],
+    )
+
+    verified_order.status = LabOrderStatus.VERIFIED
+    verified_order.save(update_fields=["status"])
+
+    with pytest.raises(ValueError, match="verified or delivered"):
+        reject_lab_order(
+            tenant_id=tenant.id,
+            order_id=verified_order.id,
+            reason="Late cancellation",
+        )

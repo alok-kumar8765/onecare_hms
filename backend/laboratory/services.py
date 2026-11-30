@@ -374,3 +374,47 @@ def export_lab_orders_csv(orders_qs: QuerySet) -> str:
             "created_at": o.created_at.isoformat(),
         })
     return export_rows_to_csv(headers, rows)
+
+@transaction.atomic
+def reject_lab_order(
+    *,
+    tenant_id,
+    order_id,
+    reason: str = "",
+    actor=None,
+    request=None,
+):
+    order = (
+        LabOrder.objects.select_for_update()
+        .filter(id=order_id, tenant_id=tenant_id)
+        .first()
+    )
+    if not order:
+        raise ValueError("Lab order not found in your organization.")
+
+    current_status = (getattr(order, "status", "") or "").upper()
+    if current_status in {"VERIFIED", "DELIVERED"}:
+        raise ValueError("Cannot cancel or reject a verified or delivered lab order.")
+    if current_status == "CANCELLED":
+        raise ValueError("Lab order is already cancelled.")
+
+    order.status = "CANCELLED"
+    update_fields = ["status"]
+    if hasattr(order, "updated_at"):
+        update_fields.append("updated_at")
+    order.save(update_fields=update_fields)
+
+    record_audit_log(
+        action="laboratory.order.cancelled",
+        resource_type="LabOrder",
+        resource_id=order.id,
+        actor=actor,
+        tenant_id=tenant_id,
+        branch_id=getattr(order, "branch_id", None),
+        request=request,
+        metadata={
+            "previous_status": current_status,
+            "reason": (reason or "").strip(),
+        },
+    )
+    return order
