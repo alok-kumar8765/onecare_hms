@@ -1,14 +1,21 @@
+
 # backend/billing/views.py
+
 import csv
+
+from decimal import Decimal, InvalidOperation
+
 from django.contrib.auth.decorators import login_required
 from django.http import HttpResponse, JsonResponse
-from core.print_summaries import build_invoice_print_payload
-from decimal import Decimal, InvalidOperation
 from django.shortcuts import render
+
+from core.print_summaries import build_invoice_print_payload
 from clinic.models import Patient
 from tenants.models import ModuleCode
 from tenants.services import is_module_enabled
+
 from .models import ExpenseEntry, Invoice, PaymentMethod
+
 from .services import (
     create_invoice_with_items,
     export_invoices_csv,
@@ -16,14 +23,19 @@ from .services import (
     record_invoice_payment,
     summarize_finance,
     build_gst_return_summary,
+    cancel_invoice,
 )
 
 
 @login_required
 def billing_dashboard_view(request):
+
     tenant_id = getattr(request.user, "tenant_id", None)
 
-    if tenant_id and not is_module_enabled(tenant_id, ModuleCode.BILLING):
+    if tenant_id and not is_module_enabled(
+        tenant_id,
+        ModuleCode.BILLING,
+    ):
         return render(
             request,
             "clinic/module_disabled.html",
@@ -40,10 +52,13 @@ def billing_dashboard_view(request):
         )
 
     if request.method == "POST" and tenant_id:
+
         action = request.POST.get("action")
 
         try:
+
             if action == "create_invoice":
+
                 patient = Patient.objects.filter(
                     id=request.POST.get("patient_id"),
                     tenant_id=tenant_id,
@@ -56,19 +71,33 @@ def billing_dashboard_view(request):
                     discount_amount=Decimal(
                         (request.POST.get("discount_amount") or "0.00").strip()
                     ),
-                    branch_id=getattr(request.user, "primary_branch_id", None),
+                    branch_id=getattr(
+                        request.user,
+                        "primary_branch_id",
+                        None,
+                    ),
                     items=[
                         {
                             "description": (
                                 request.POST.get("description") or ""
                             ).strip(),
-                            "category": request.POST.get("category") or "OPD",
-                            "quantity": int(request.POST.get("quantity") or 1),
+                            "category": (
+                                request.POST.get("category") or "OPD"
+                            ),
+                            "quantity": int(
+                                request.POST.get("quantity") or 1
+                            ),
                             "unit_price": Decimal(
-                                (request.POST.get("unit_price") or "0.00").strip()
+                                (
+                                    request.POST.get("unit_price")
+                                    or "0.00"
+                                ).strip()
                             ),
                             "gst_rate_percent": Decimal(
-                                (request.POST.get("gst_rate_percent") or "0.00").strip()
+                                (
+                                    request.POST.get("gst_rate_percent")
+                                    or "0.00"
+                                ).strip()
                             ),
                         }
                     ],
@@ -82,14 +111,23 @@ def billing_dashboard_view(request):
                 )
 
             elif action == "record_payment":
+
                 txn = record_invoice_payment(
                     tenant_id=tenant_id,
                     invoice_id=request.POST.get("invoice_id"),
                     amount=Decimal(
-                        (request.POST.get("amount") or "0.00").strip()
+                        (
+                            request.POST.get("amount")
+                            or "0.00"
+                        ).strip()
                     ),
-                    method=request.POST.get("method") or PaymentMethod.UPI,
-                    reference_no=request.POST.get("reference_no") or "",
+                    method=(
+                        request.POST.get("method")
+                        or PaymentMethod.UPI
+                    ),
+                    reference_no=(
+                        request.POST.get("reference_no") or ""
+                    ),
                     actor=request.user,
                     request=request,
                 )
@@ -100,24 +138,58 @@ def billing_dashboard_view(request):
                 )
 
             elif action == "record_expense":
+
                 exp = record_expense(
                     tenant_id=tenant_id,
                     title=request.POST.get("title") or "",
                     amount=Decimal(
-                        (request.POST.get("amount") or "0.00").strip()
+                        (
+                            request.POST.get("amount")
+                            or "0.00"
+                        ).strip()
                     ),
-                    category=request.POST.get("category") or "OPERATIONAL",
-                    vendor_name=request.POST.get("vendor_name") or "",
-                    branch_id=getattr(request.user, "primary_branch_id", None),
+                    category=(
+                        request.POST.get("category")
+                        or "OPERATIONAL"
+                    ),
+                    vendor_name=(
+                        request.POST.get("vendor_name") or ""
+                    ),
+                    branch_id=getattr(
+                        request.user,
+                        "primary_branch_id",
+                        None,
+                    ),
                     actor=request.user,
                     request=request,
                 )
 
                 feedback = (
-                    f"Logged expense '{exp.title}' (₹{exp.amount})."
+                    f"Logged expense '{exp.title}' "
+                    f"(₹{exp.amount})."
                 )
 
-        except (ValueError, InvalidOperation) as exc:
+            elif action == "cancel_invoice":
+
+                invoice = cancel_invoice(
+                    tenant_id=tenant_id,
+                    invoice_id=request.POST.get("invoice_id"),
+                    reason=request.POST.get("reason") or "",
+                    actor=request.user,
+                    request=request,
+                )
+
+                invoice_number = getattr(
+                    invoice,
+                    "invoice_number",
+                    getattr(invoice, "id", "Unknown"),
+                )
+
+                feedback = (
+                    f"Cancelled invoice {invoice_number}."
+                )
+
+        except (ValueError, InvalidOperation, TypeError) as exc:
             error = str(exc)
 
     # --------------------------------------------------
@@ -134,7 +206,11 @@ def billing_dashboard_view(request):
     )
 
     if tenant_id and request.GET.get("export") == "gst_return_csv":
-        response = HttpResponse(content_type="text/csv")
+
+        response = HttpResponse(
+            content_type="text/csv"
+        )
+
         response["Content-Disposition"] = (
             'attachment; filename="gst_return_summary.csv"'
         )
@@ -152,6 +228,7 @@ def billing_dashboard_view(request):
         ])
 
         for row in gst_return["gstr_3b_by_rate"]:
+
             writer.writerow([
                 "GSTR-3B Rate",
                 f"{row['gst_rate_percent']}%",
@@ -163,6 +240,7 @@ def billing_dashboard_view(request):
             ])
 
         for row in gst_return["gstr_1_hsn_summary"]:
+
             writer.writerow([
                 "GSTR-1 HSN/SAC",
                 row["hsn_sac_code"],
@@ -187,13 +265,16 @@ def billing_dashboard_view(request):
     )
 
     if request.GET.get("export") == "csv" and tenant_id:
+
         resp = HttpResponse(
             export_invoices_csv(invoices),
             content_type="text/csv",
         )
+
         resp["Content-Disposition"] = (
             'attachment; filename="billing_invoices.csv"'
         )
+
         return resp
 
     # --------------------------------------------------
@@ -201,13 +282,17 @@ def billing_dashboard_view(request):
     # --------------------------------------------------
 
     expenses = (
-        ExpenseEntry.objects.filter(tenant_id=tenant_id)[:30]
+        ExpenseEntry.objects.filter(
+            tenant_id=tenant_id
+        )[:30]
         if tenant_id
         else []
     )
 
     patients = (
-        Patient.objects.filter(tenant_id=tenant_id)[:50]
+        Patient.objects.filter(
+            tenant_id=tenant_id
+        )[:50]
         if tenant_id
         else []
     )
@@ -252,7 +337,12 @@ def billing_dashboard_view(request):
 
 @login_required
 def invoice_print_view(request, invoice_id):
-    tenant_id = getattr(request.user, "tenant_id", None)
+
+    tenant_id = getattr(
+        request.user,
+        "tenant_id",
+        None,
+    )
 
     if not tenant_id:
         return JsonResponse(
@@ -261,19 +351,25 @@ def invoice_print_view(request, invoice_id):
         )
 
     try:
+
         payload = build_invoice_print_payload(
             tenant_id=tenant_id,
             invoice_id=invoice_id,
         )
 
     except ValueError as exc:
+
         return JsonResponse(
             {"detail": str(exc)},
             status=404,
         )
 
     if request.GET.get("format") == "json":
-        return JsonResponse(payload, json_dumps_params={"default": str})
+
+        return JsonResponse(
+            payload,
+            json_dumps_params={"default": str},
+        )
 
     return render(
         request,

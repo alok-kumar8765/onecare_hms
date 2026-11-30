@@ -16,6 +16,7 @@ from .services import (
     discharge_ipd_patient,
     export_ipd_admissions_csv,
     transfer_ipd_bed,
+    release_admission_bed_and_guard_discharge,
 )
 
 @login_required
@@ -111,6 +112,14 @@ def ipd_dashboard_view(request):
                     request=request,
                 )
                 feedback = f"Generated Billing Invoice {inv.invoice_number} (Total ₹{inv.total_amount})."
+            elif action == "discharge_admission":
+                admission = release_admission_bed_and_guard_discharge(
+                    tenant_id=tenant_id,
+                    admission_id=request.POST.get("admission_id"),
+                    actor=request.user,
+                    request=request,
+                )
+                feedback = f"Discharged admission {admission.id}."
         except (ValueError, InvalidOperation) as exc:
             error = str(exc)
 

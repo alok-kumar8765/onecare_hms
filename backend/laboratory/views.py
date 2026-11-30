@@ -17,6 +17,7 @@ from .services import (
     mark_sample_collected,
     record_test_result,
     verify_lab_order,
+    reject_lab_order,
 )
 from django.shortcuts import render, get_object_or_404
 from rest_framework.decorators import api_view
@@ -104,6 +105,15 @@ def laboratory_dashboard_view(request):
                     request=request,
                 )
                 feedback = f"Delivered report for {order.order_number}."
+            elif action == "reject_lab_order":
+                order = reject_lab_order(
+                    tenant_id=tenant_id,
+                    order_id=request.POST.get("order_id"),
+                    reason=request.POST.get("reason") or "",
+                    actor=request.user,
+                    request=request,
+                )
+                feedback = f"Cancelled lab order {order.id}."
             elif action == "convert_to_invoice":
                 inv = create_invoice_from_lab_order(
                     tenant_id=tenant_id,
