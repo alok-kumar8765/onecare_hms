@@ -16,6 +16,7 @@ from accounts.services import (
     verify_totp_code,
 )
 from rest_framework.test import APIRequestFactory, force_authenticate
+from django.test import RequestFactory
 from hr.api import LeaveReviewAPIView, PayrollRunListGenerateAPIView
 from hr.models import LeaveRequestStatus, LeaveType
 from hr.services import create_or_update_staff_profile, submit_leave_request
@@ -661,3 +662,146 @@ def test_hospital_api_blocks_when_modules_disabled_and_allows_admin_create():
     force_authenticate(req_ok, user=admin)
     resp_ok = DepartmentListCreateAPIView.as_view()(req_ok)
     assert resp_ok.status_code == 201
+
+@pytest.mark.django_db
+def test_wired_views_enforce_tenant_isolation_and_handle_actions():
+    from billing.models import Invoice, InvoiceStatus
+    from billing.views import cancel_invoice as _unused_cancel_check  # noqa: F401
+    from billing.services import create_invoice_with_items
+    from ipd.models import IPDAdmission
+    from laboratory.models import LabOrder
+    from pharmacy.models import Medicine, MedicineBatch
+    from tenants.services import provision_tenant
+
+    tenant_a = provision_tenant(name="Alpha Care", slug="alpha-care")
+    tenant_b = provision_tenant(name="Beta Care", slug="beta-care")
+
+    user_a = User.objects.create_user(
+        username="alpha_ops_user",
+        password="StrongPassword123!",
+        role=UserRole.HOSPITAL_ADMIN,
+        tenant_id=tenant_a.id,
+    )
+    user_b = User.objects.create_user(
+        username="beta_ops_user",
+        password="StrongPassword123!",
+        role=UserRole.HOSPITAL_ADMIN,
+        tenant_id=tenant_b.id,
+    )
+
+    # 1. Billing invoice cancellation via service/view path with cross-tenant guard
+    inv_a = create_invoice_with_items(
+        tenant_id=tenant_a.id,
+        customer_name="OPD Patient A",
+        items=[{"description": "X-Ray", "quantity": 1, "unit_price": Decimal("400.00")}],
+    )
+    from billing.services import cancel_invoice
+
+    with pytest.raises(ValueError, match="not found"):
+        cancel_invoice(tenant_id=tenant_b.id, invoice_id=inv_a.id, actor=user_b)
+
+    cancelled_inv = cancel_invoice(tenant_id=tenant_a.id, invoice_id=inv_a.id, actor=user_a)
+    assert cancelled_inv.status == InvoiceStatus.CANCELLED
+
+    # 2. Pharmacy batch stock adjustment cross-tenant guard
+    med_a = Medicine.objects.create(
+        tenant_id=tenant_a.id,
+        brand_name="Paracetamol 650mg",
+        generic_name="Paracetamol",
+    )
+    batch_a = MedicineBatch.objects.create(
+        tenant_id=tenant_a.id,
+        medicine=med_a,
+        batch_number="PCM-01",
+        expiry_date=timezone.localdate() + timedelta(days=45),
+        quantity_on_hand=30,
+    )
+    from pharmacy.services import adjust_batch_stock
+
+    with pytest.raises(ValueError, match="not found"):
+        adjust_batch_stock(
+            tenant_id=tenant_b.id,
+            batch_id=batch_a.id,
+            quantity_delta=-2,
+            actor=user_b,
+        )
+
+    adjusted_batch = adjust_batch_stock(
+        tenant_id=tenant_a.id,
+        batch_id=batch_a.id,
+        quantity_delta=-5,
+        reason="Audit count",
+        actor=user_a,
+    )
+    assert adjusted_batch.quantity_on_hand == 25
+
+    # 3. Laboratory order rejection cross-tenant guard
+    from clinic.models import Patient
+
+    lab_patient_a = Patient.objects.create(
+        tenant_id=tenant_a.id,
+        uhid="UHID-LAB-A-001",
+        full_name="Lab Patient A",
+    )
+    lab_order_a = LabOrder.objects.create(
+        tenant_id=tenant_a.id,
+        patient=lab_patient_a,
+        order_number="LAB-2026-001",
+        status="PENDING",
+    )
+    from laboratory.services import reject_lab_order
+
+    with pytest.raises(ValueError, match="not found"):
+        reject_lab_order(tenant_id=tenant_b.id, order_id=lab_order_a.id, actor=user_b)
+
+    rejected_order = reject_lab_order(
+        tenant_id=tenant_a.id,
+        order_id=lab_order_a.id,
+        reason="Duplicate order",
+        actor=user_a,
+    )
+    assert rejected_order.status == "CANCELLED"
+
+    # 4. IPD discharge cross-tenant guard
+    from ipd.models import AdmissionStatus, Bed, BedStatus, IPDAdmission, Ward
+    from ipd.services import release_admission_bed_and_guard_discharge
+
+    patient_a = Patient.objects.create(
+        tenant_id=tenant_a.id,
+        uhid="UHID-IPD-A-001",
+        full_name="Admitted Patient A",
+    )
+    ward_a = Ward.objects.create(
+        tenant_id=tenant_a.id,
+        code="GW-01",
+        name="General Ward 1",
+    )
+    bed_a = Bed.objects.create(
+        tenant_id=tenant_a.id,
+        ward=ward_a,
+        bed_number="B-101",
+        status=BedStatus.OCCUPIED,
+    )
+    adm_a = IPDAdmission.objects.create(
+        tenant_id=tenant_a.id,
+        admission_number="IPD-2026-001",
+        patient=patient_a,
+        ward=ward_a,
+        bed=bed_a,
+        status=AdmissionStatus.ADMITTED,
+        admission_reason="Observation",
+    )
+
+    with pytest.raises(ValueError, match="not found"):
+        release_admission_bed_and_guard_discharge(
+            tenant_id=tenant_b.id,
+            admission_id=adm_a.id,
+            actor=user_b,
+        )
+
+    discharged_adm = release_admission_bed_and_guard_discharge(
+        tenant_id=tenant_a.id,
+        admission_id=adm_a.id,
+        actor=user_a,
+    )
+    assert discharged_adm.status == AdmissionStatus.DISCHARGED

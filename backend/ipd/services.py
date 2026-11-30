@@ -625,7 +625,7 @@ def release_admission_bed_and_guard_discharge(
     request=None,
 ):
     admission = (
-        Admission.objects.select_for_update()
+        IPDAdmission.objects.select_for_update()
         .filter(id=admission_id, tenant_id=tenant_id)
         .first()
     )
