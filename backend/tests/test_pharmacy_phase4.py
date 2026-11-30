@@ -91,3 +91,59 @@ def test_pharmacy_cross_tenant_isolation():
     resp = client.get(reverse("api-pharmacy-medicines"))
     assert resp.status_code == 200
     assert resp.json() == []
+
+@pytest.mark.django_db
+def test_pharmacy_batch_stock_adjustment_and_expiry_filter():
+    from datetime import timedelta
+    from decimal import Decimal
+    from django.utils import timezone
+    from pharmacy.models import Medicine, MedicineBatch
+    from pharmacy.services import adjust_batch_stock, list_expiring_batches
+    from tenants.services import provision_tenant
+
+    tenant = provision_tenant(name="Pharmacy Stock Hospital", slug="pharmacy-stock-hospital")
+    today = timezone.localdate()
+    # med = Medicine.objects.create(
+    #     tenant_id=tenant.id,
+    #     brand_name="Amoxicillin 500mg",
+    #     generic_name="Amoxicillin",
+    #     unit_price=Decimal("12.50"),
+    # )
+    med = Medicine.objects.create(
+        tenant_id=tenant.id,
+        brand_name="Amoxicillin 500mg",
+        generic_name="Amoxicillin",
+    )
+    expiring_batch = MedicineBatch.objects.create(
+        tenant_id=tenant.id,
+        medicine=med,
+        batch_number="AMX-EXP-01",
+        expiry_date=today + timedelta(days=10),
+        quantity_on_hand=20,
+    )
+    MedicineBatch.objects.create(
+        tenant_id=tenant.id,
+        medicine=med,
+        batch_number="AMX-SAFE-02",
+        expiry_date=today + timedelta(days=200),
+        quantity_on_hand=50,
+    )
+
+    expiring = list(list_expiring_batches(tenant_id=tenant.id, within_days=30))
+    assert [b.id for b in expiring] == [expiring_batch.id]
+
+    adjusted = adjust_batch_stock(
+        tenant_id=tenant.id,
+        batch_id=expiring_batch.id,
+        quantity_delta=-5,
+        reason="Damaged strips",
+    )
+    assert adjusted.quantity_on_hand == 15
+
+    with pytest.raises(ValueError, match="Insufficient batch stock"):
+        adjust_batch_stock(
+            tenant_id=tenant.id,
+            batch_id=expiring_batch.id,
+            quantity_delta=-50,
+            reason="Over-deduction",
+        )

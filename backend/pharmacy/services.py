@@ -382,3 +382,85 @@ def export_pharmacy_sales_csv(sales_qs: QuerySet) -> str:
         })
 
     return export_rows_to_csv(headers, rows)
+
+
+@transaction.atomic
+def adjust_batch_stock(
+    *,
+    tenant_id,
+    batch_id,
+    quantity_delta: int,
+    reason: str = "",
+    branch_id=None,
+    actor=None,
+    request=None,
+) -> MedicineBatch:
+    if not tenant_id:
+        raise ValueError("Tenant context is required.")
+
+    delta = int(quantity_delta)
+    if delta == 0:
+        raise ValueError("Quantity adjustment cannot be zero.")
+
+    batch_qs = MedicineBatch.objects.select_for_update().select_related(
+        "medicine"
+    ).filter(
+        id=batch_id,
+        tenant_id=tenant_id,
+    )
+
+    if branch_id:
+        batch_qs = batch_qs.filter(branch_id=branch_id)
+
+    batch = batch_qs.first()
+
+    if not batch:
+        raise ValueError("Medicine batch not found in your organization.")
+
+    new_qty = batch.quantity_on_hand + delta
+
+    if new_qty < 0:
+        raise ValueError(
+            f"Insufficient batch stock ({batch.quantity_on_hand}) "
+            f"for adjustment ({delta})."
+        )
+
+    previous_qty = batch.quantity_on_hand
+    batch.quantity_on_hand = new_qty
+
+    batch.save(update_fields=["quantity_on_hand", "updated_at"])
+
+    record_audit_log(
+        action="pharmacy.batch.stock_adjusted",
+        resource_type="MedicineBatch",
+        resource_id=batch.id,
+        actor=actor,
+        tenant_id=tenant_id,
+        branch_id=batch.branch_id,
+        request=request,
+        metadata={
+            "batch_number": batch.batch_number,
+            "medicine_id": str(batch.medicine_id),
+            "previous_quantity": previous_qty,
+            "quantity_delta": delta,
+            "new_quantity": new_qty,
+            "reason": (reason or "").strip(),
+        },
+    )
+
+    return batch
+
+
+def list_expiring_batches(*, tenant_id, within_days: int = 30, branch_id=None):
+    if not tenant_id:
+        return MedicineBatch.objects.none()
+    cutoff = timezone.localdate() + timezone.timedelta(days=max(0, int(within_days)))
+    qs = MedicineBatch.objects.select_related("medicine").filter(
+        tenant_id=tenant_id,
+        quantity_on_hand__gt=0,
+        expiry_date__isnull=False,
+        expiry_date__lte=cutoff,
+    )
+    if branch_id:
+        qs = qs.filter(branch_id=branch_id)
+    return qs.order_by("expiry_date", "batch_number")
