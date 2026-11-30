@@ -315,42 +315,111 @@ def discharge_ipd_patient(
     request=None,
 ) -> IPDAdmission:
     admission = (
-        IPDAdmission.objects.select_related("ward", "bed")
+        IPDAdmission.objects.select_for_update()
+        .select_related("ward", "bed")
         .prefetch_related("billing_items")
-        .filter(id=admission_id, tenant_id=tenant_id)
+        .filter(
+            id=admission_id,
+            tenant_id=tenant_id,
+        )
         .first()
     )
+
     if not admission:
-        raise ValueError("IPD admission not found in your organization.")
+        raise ValueError(
+            "IPD admission not found in your organization."
+        )
+
     if admission.status == AdmissionStatus.DISCHARGED:
         raise ValueError("Patient is already discharged.")
 
-    end_ts = discharged_at or timezone.now()
-    elapsed_seconds = max(0.0, (end_ts - admission.admitted_at).total_seconds())
-    stay_days = max(1, math.ceil(elapsed_seconds / 86400.0))
+    if admission.status != AdmissionStatus.ADMITTED:
+        raise ValueError(
+            "Only currently admitted patients can be discharged."
+        )
 
-    bed_base = _quantize_money(admission.ward.daily_charge * Decimal(stay_days))
-    bed_gst = _quantize_money((bed_base * admission.ward.gst_rate_percent) / Decimal("100"))
+    end_ts = discharged_at or timezone.now()
+
+    if end_ts < admission.admitted_at:
+        raise ValueError(
+            "Discharge time cannot be earlier than admission time."
+        )
+
+    elapsed_seconds = (
+        end_ts - admission.admitted_at
+    ).total_seconds()
+
+    stay_days = max(
+        1,
+        math.ceil(elapsed_seconds / 86400.0),
+    )
+
+    bed_base = _quantize_money(
+        admission.ward.daily_charge * Decimal(stay_days)
+    )
+
+    bed_gst = _quantize_money(
+        (bed_base * admission.ward.gst_rate_percent)
+        / Decimal("100")
+    )
 
     items_subtotal = Decimal("0.00")
     items_gst = Decimal("0.00")
+
     for item in admission.billing_items.all():
-        item_base = _quantize_money(item.unit_rate * Decimal(item.quantity))
-        item_gst = _quantize_money((item_base * item.gst_rate_percent) / Decimal("100"))
+        item_base = _quantize_money(
+            item.unit_rate * Decimal(item.quantity)
+        )
+
+        item_gst = _quantize_money(
+            (item_base * item.gst_rate_percent)
+            / Decimal("100")
+        )
+
         items_subtotal += item_base
         items_gst += item_gst
 
-    subtotal = _quantize_money(bed_base + items_subtotal)
-    total_gst = _quantize_money(bed_gst + items_gst)
-    total = _quantize_money(subtotal + total_gst)
+    subtotal = _quantize_money(
+        bed_base + items_subtotal
+    )
+
+    total_gst = _quantize_money(
+        bed_gst + items_gst
+    )
+
+    total = _quantize_money(
+        subtotal + total_gst
+    )
+
+    bed = (
+        Bed.objects.select_for_update()
+        .filter(
+            id=admission.bed_id,
+            tenant_id=tenant_id,
+        )
+        .first()
+    )
+
+    if not bed:
+        raise ValueError(
+            "Assigned IPD bed not found in your organization."
+        )
+
+    if bed.status != BedStatus.OCCUPIED:
+        raise ValueError(
+            "Assigned bed is not marked as occupied."
+        )
 
     admission.status = AdmissionStatus.DISCHARGED
     admission.discharged_at = end_ts
+
     if discharge_summary and discharge_summary.strip():
         admission.discharge_summary = discharge_summary.strip()
+
     admission.subtotal_amount = subtotal
     admission.gst_amount = total_gst
     admission.total_amount = total
+
     admission.save(
         update_fields=[
             "status",
@@ -363,10 +432,14 @@ def discharge_ipd_patient(
         ]
     )
 
-    bed = Bed.objects.select_for_update().filter(id=admission.bed_id).first()
-    if bed:
-        bed.status = BedStatus.AVAILABLE
-        bed.save(update_fields=["status", "updated_at"])
+    bed.status = BedStatus.AVAILABLE
+
+    bed.save(
+        update_fields=[
+            "status",
+            "updated_at",
+        ]
+    )
 
     record_audit_log(
         action="ipd.patient.discharged",
@@ -379,9 +452,13 @@ def discharge_ipd_patient(
         metadata={
             "admission_number": admission.admission_number,
             "stay_days": stay_days,
-            "total_amount": str(admission.total_amount),
+            "subtotal_amount": str(subtotal),
+            "gst_amount": str(total_gst),
+            "total_amount": str(total),
+            "bed_number": bed.bed_number,
         },
     )
+
     return admission
 
 
@@ -538,3 +615,53 @@ def compute_ipd_running_ledger(*, tenant_id, admission_id, as_of=None) -> dict:
         "itemized_charges": items_subtotal,
         "running_total": running_total,
     }
+
+@transaction.atomic
+def release_admission_bed_and_guard_discharge(
+    *,
+    tenant_id,
+    admission_id,
+    actor=None,
+    request=None,
+):
+    admission = (
+        Admission.objects.select_for_update()
+        .filter(id=admission_id, tenant_id=tenant_id)
+        .first()
+    )
+    if not admission:
+        raise ValueError("IPD admission not found in your organization.")
+
+    status_val = (getattr(admission, "status", "") or "").upper()
+    if status_val == "DISCHARGED" or getattr(admission, "discharged_at", None):
+        raise ValueError("Patient is already discharged.")
+
+    admission.status = "DISCHARGED"
+    update_fields = ["status"]
+    if hasattr(admission, "discharged_at"):
+        admission.discharged_at = timezone.now()
+        update_fields.append("discharged_at")
+    if hasattr(admission, "updated_at"):
+        update_fields.append("updated_at")
+    admission.save(update_fields=update_fields)
+
+    bed = getattr(admission, "bed", None) or getattr(admission, "current_bed", None)
+    if bed is not None:
+        if hasattr(bed, "is_occupied"):
+            bed.is_occupied = False
+            bed.save(update_fields=["is_occupied"])
+        elif hasattr(bed, "status"):
+            bed.status = "AVAILABLE"
+            bed.save(update_fields=["status"])
+
+    record_audit_log(
+        action="ipd.admission.discharged",
+        resource_type="Admission",
+        resource_id=admission.id,
+        actor=actor,
+        tenant_id=tenant_id,
+        branch_id=getattr(admission, "branch_id", None),
+        request=request,
+        metadata={"admission_id": str(admission.id)},
+    )
+    return admission
