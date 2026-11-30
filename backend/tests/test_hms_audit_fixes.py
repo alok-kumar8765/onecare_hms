@@ -2,7 +2,9 @@ import hashlib
 import base64
 import hmac
 import json
-from datetime import datetime, timedelta, timezone as dt_timezone
+import uuid
+import pytest
+from datetime import datetime, date, timedelta, timezone as dt_timezone
 from django.utils import timezone
 from accounts.models import User, UserDevice, UserRole
 from accounts.services import (
@@ -13,9 +15,14 @@ from accounts.services import (
     evaluate_login_attempt,
     verify_totp_code,
 )
+from rest_framework.test import APIRequestFactory, force_authenticate
+from hr.api import LeaveReviewAPIView, PayrollRunListGenerateAPIView
+from hr.models import LeaveRequestStatus, LeaveType
+from hr.services import create_or_update_staff_profile, submit_leave_request
+from hospital.api import DepartmentListCreateAPIView
+from tenants.models import ModuleCode
+from tenants.services import provision_tenant, set_tenant_module_state
 from licensing.providers import CentralLicensingProvider
-import uuid
-import pytest
 from django.core.management import call_command
 from clinic.models import Patient
 from clinic.services import (
@@ -575,3 +582,82 @@ def test_setup_wizard_rejects_cross_tenant_branch_on_staff_creation(client):
         b"Selected branch does not belong to the active organization."
         in response.content
     )
+
+@pytest.mark.django_db
+def test_hr_api_blocks_when_module_disabled_and_enforces_hr_role():
+    tenant = provision_tenant(name="API Hospital", slug="api-hospital")
+    hr_user = User.objects.create_user(
+        username="hr_api_user",
+        password="StrongPassword123!",
+        role=UserRole.HR_MANAGER,
+        tenant_id=tenant.id,
+    )
+    nurse_user = User.objects.create_user(
+        username="nurse_api_user",
+        password="StrongPassword123!",
+        role=UserRole.NURSE,
+        tenant_id=tenant.id,
+    )
+    profile = create_or_update_staff_profile(tenant_id=tenant.id, user=nurse_user, employee_code="API-EMP-1")
+    leave_req = submit_leave_request(
+        tenant_id=tenant.id,
+        staff=profile,
+        start_date=date(2026, 12, 10),
+        end_date=date(2026, 12, 10),
+        leave_type=LeaveType.CASUAL,
+    )
+
+    factory = APIRequestFactory()
+
+    # Disabled HR module -> 403
+    set_tenant_module_state(tenant_id=tenant.id, module_code=ModuleCode.HR, is_enabled=False)
+    req = factory.post("/api/v1/hr/payroll/", {"period_year": 2026, "period_month": 12}, format="json")
+    force_authenticate(req, user=hr_user)
+    resp = PayrollRunListGenerateAPIView.as_view()(req)
+    assert resp.status_code == 403
+
+    # Enabled HR module -> non-HR role rejected on leave review
+    set_tenant_module_state(tenant_id=tenant.id, module_code=ModuleCode.HR, is_enabled=True)
+    req2 = factory.post(
+        f"/api/v1/hr/leaves/{leave_req.id}/review/",
+        {"decision": LeaveRequestStatus.APPROVED},
+        format="json",
+    )
+    force_authenticate(req2, user=nurse_user)
+    resp2 = LeaveReviewAPIView.as_view()(req2, leave_request_id=leave_req.id)
+    assert resp2.status_code == 403
+
+    # Enabled HR module -> HR role approved
+    req3 = factory.post(
+        f"/api/v1/hr/leaves/{leave_req.id}/review/",
+        {"decision": LeaveRequestStatus.APPROVED},
+        format="json",
+    )
+    force_authenticate(req3, user=hr_user)
+    resp3 = LeaveReviewAPIView.as_view()(req3, leave_request_id=leave_req.id)
+    assert resp3.status_code == 200
+
+
+@pytest.mark.django_db
+def test_hospital_api_blocks_when_modules_disabled_and_allows_admin_create():
+    tenant = provision_tenant(name="Dept API Hospital", slug="dept-api-hospital")
+    admin = User.objects.create_user(
+        username="hosp_api_admin",
+        password="StrongPassword123!",
+        role=UserRole.HOSPITAL_ADMIN,
+        tenant_id=tenant.id,
+    )
+    for mod in (ModuleCode.HOSPITAL_IPD, ModuleCode.IPD, ModuleCode.CLINIC_OPD):
+        set_tenant_module_state(tenant_id=tenant.id, module_code=mod, is_enabled=False)
+
+    factory = APIRequestFactory()
+    req_blocked = factory.post("/api/v1/hospital/departments/", {"name": "ENT", "code": "ENT"}, format="json")
+    force_authenticate(req_blocked, user=admin)
+    resp_blocked = DepartmentListCreateAPIView.as_view()(req_blocked)
+    assert resp_blocked.status_code == 403
+
+    set_tenant_module_state(tenant_id=tenant.id, module_code=ModuleCode.HOSPITAL_IPD, is_enabled=True)
+    req_ok = factory.post("/api/v1/hospital/departments/", {"name": "ENT", "code": "ENT"}, format="json")
+    force_authenticate(req_ok, user=admin)
+    resp_ok = DepartmentListCreateAPIView.as_view()(req_ok)
+    assert resp_ok.status_code == 201

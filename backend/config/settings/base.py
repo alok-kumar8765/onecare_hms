@@ -58,6 +58,7 @@ INSTALLED_APPS = [
     "ipd",
     "billing",
     "hr",
+    "hospital",
 ]
 
 
