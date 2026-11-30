@@ -48,8 +48,16 @@ class Invoice(BranchScopedModel):
     class Meta:
         ordering = ["-created_at"]
 
+    # @property
+    # def balance_due(self) -> Decimal:
+    #     due = self.total_amount - self.paid_amount
+    #     return due if due > Decimal("0.00") else Decimal("0.00")
+    
     @property
     def balance_due(self) -> Decimal:
+        if self.status == InvoiceStatus.CANCELLED:
+            return Decimal("0.00")
+
         due = self.total_amount - self.paid_amount
         return due if due > Decimal("0.00") else Decimal("0.00")
 

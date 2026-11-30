@@ -472,8 +472,8 @@ def cancel_invoice(
 
     previous_status = invoice.status
     invoice.status = InvoiceStatus.CANCELLED
-    invoice.balance_due = Decimal("0.00")
-    invoice.save(update_fields=["status", "balance_due", "updated_at"])
+    # invoice.balance_due = Decimal("0.00")
+    invoice.save(update_fields=["status", "updated_at"])
 
     record_audit_log(
         action="billing.invoice.cancelled",
