@@ -24,13 +24,17 @@ from .serializers import (
     StaffProfileSerializer,
 )
 
+
 from .services import (
     can_manage_hr,
+    finalize_payroll_run,
     generate_payroll_run,
+    mark_payroll_run_paid,
     record_attendance,
     review_leave_request,
     submit_leave_request,
 )
+
 
 
 class HRModuleMixin:
@@ -207,3 +211,58 @@ class PayrollRunListGenerateAPIView(
             raise ValidationError({"detail": str(exc)})
 
         serializer.instance = run
+
+
+class PayrollRunActionAPIView(HRModuleMixin, APIView):
+    permission_classes = [permissions.IsAuthenticated]
+
+    def post(self, request, payroll_run_id):
+        if not can_manage_hr(request.user):
+            return Response(
+                {"detail": "HR permission required."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        tenant_id = self.get_tenant_id()
+        action_name = (
+            request.data.get("action") or ""
+        ).strip().lower()
+
+        try:
+            if action_name == "finalize":
+                run = finalize_payroll_run(
+                    tenant_id=tenant_id,
+                    payroll_run_id=payroll_run_id,
+                    actor=request.user,
+                    request=request,
+                )
+
+            elif action_name == "mark_paid":
+                run = mark_payroll_run_paid(
+                    tenant_id=tenant_id,
+                    payroll_run_id=payroll_run_id,
+                    actor=request.user,
+                    request=request,
+                )
+
+            else:
+                return Response(
+                    {
+                        "detail": (
+                            "Unsupported payroll action. "
+                            "Use 'finalize' or 'mark_paid'."
+                        )
+                    },
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
+        except ValueError as exc:
+            return Response(
+                {"detail": str(exc)},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        return Response(
+            PayrollRunSerializer(run).data,
+            status=status.HTTP_200_OK,
+        )

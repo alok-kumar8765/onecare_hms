@@ -85,3 +85,35 @@ def test_billing_cross_tenant_isolation():
     resp = client.get(reverse("api-billing-invoices"))
     assert resp.status_code == 200
     assert resp.json() == []
+
+@pytest.mark.django_db
+def test_invoice_cancellation_blocks_paid_invoice_and_updates_unpaid_invoice():
+    from decimal import Decimal
+    from billing.models import InvoiceStatus
+    from billing.services import cancel_invoice, create_invoice_with_items, record_invoice_payment
+    from tenants.services import provision_tenant
+
+    tenant = provision_tenant(name="Billing Cancel Hospital", slug="billing-cancel-hospital")
+
+    unpaid_inv = create_invoice_with_items(
+        tenant_id=tenant.id,
+        customer_name="Walk-in Patient",
+        items=[{"description": "Consultation", "quantity": 1, "unit_price": Decimal("500.00")}],
+    )
+    cancelled = cancel_invoice(tenant_id=tenant.id, invoice_id=unpaid_inv.id, reason="Duplicate entry")
+    assert cancelled.status == InvoiceStatus.CANCELLED
+    assert cancelled.balance_due == Decimal("0.00")
+
+    paid_inv = create_invoice_with_items(
+        tenant_id=tenant.id,
+        customer_name="Settled Patient",
+        items=[{"description": "Diagnostics", "quantity": 1, "unit_price": Decimal("1000.00")}],
+    )
+    record_invoice_payment(
+        tenant_id=tenant.id,
+        invoice_id=paid_inv.id,
+        amount=Decimal("1000.00"),
+        method="UPI",
+    )
+    with pytest.raises(ValueError, match="recorded payments"):
+        cancel_invoice(tenant_id=tenant.id, invoice_id=paid_inv.id, reason="Mistake")

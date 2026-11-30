@@ -197,3 +197,47 @@ def test_hr_cross_tenant_leave_review_rejected():
             decision=LeaveRequestStatus.APPROVED,
             reviewer=hr_b,
         )
+
+@pytest.mark.django_db
+def test_hr_payroll_finalize_and_mark_paid_transitions():
+    from hr.models import PayrollRunStatus
+    from hr.services import finalize_payroll_run, mark_payroll_run_paid
+
+    tenant = provision_tenant(name="Payroll Test Hospital", slug="payroll-test-hospital")
+    set_tenant_module_state(tenant_id=tenant.id, module_code=ModuleCode.HR, is_enabled=True)
+    hr_admin = User.objects.create_user(
+        username="hr_pay_admin",
+        password="StrongPassword123!",
+        role=UserRole.HR_MANAGER,
+        tenant_id=tenant.id,
+    )
+    staff_user = User.objects.create_user(
+        username="staff_pay",
+        password="StrongPassword123!",
+        role=UserRole.NURSE,
+        tenant_id=tenant.id,
+    )
+    create_or_update_staff_profile(
+        tenant_id=tenant.id,
+        user=staff_user,
+        employee_code="PAY-001",
+        base_salary=Decimal("25000.00"),
+    )
+
+    run = generate_payroll_run(tenant_id=tenant.id, period_year=2026, period_month=11, actor=hr_admin)
+    assert run.status == PayrollRunStatus.DRAFT
+
+    # Cannot mark DRAFT directly as PAID
+    with pytest.raises(ValueError, match="FINALIZED"):
+        mark_payroll_run_paid(tenant_id=tenant.id, payroll_run_id=run.id, actor=hr_admin)
+
+    finalized = finalize_payroll_run(tenant_id=tenant.id, payroll_run_id=run.id, actor=hr_admin)
+    assert finalized.status == PayrollRunStatus.FINALIZED
+    assert finalized.finalized_at is not None
+
+    # Cannot regenerate once finalized
+    with pytest.raises(ValueError, match="finalized or paid"):
+        generate_payroll_run(tenant_id=tenant.id, period_year=2026, period_month=11, actor=hr_admin)
+
+    paid = mark_payroll_run_paid(tenant_id=tenant.id, payroll_run_id=run.id, actor=hr_admin)
+    assert paid.status == PayrollRunStatus.PAID

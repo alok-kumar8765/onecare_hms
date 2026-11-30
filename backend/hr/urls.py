@@ -13,6 +13,7 @@ from .api import (
     LeaveRequestListCreateAPIView,
     LeaveReviewAPIView,
     PayrollRunListGenerateAPIView,
+    PayrollRunActionAPIView,
 )
 
 
@@ -80,4 +81,10 @@ urlpatterns = [
         PayrollRunListGenerateAPIView.as_view(),
         name="hr-payroll",
     ),
+
+    path(
+    "payroll/<uuid:payroll_run_id>/action/",
+    PayrollRunActionAPIView.as_view(),
+    name="payroll-run-action",
+),
 ]

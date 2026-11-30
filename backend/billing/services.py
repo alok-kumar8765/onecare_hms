@@ -448,3 +448,45 @@ def build_gst_return_summary(*, tenant_id, branch_id=None) -> dict:
         ],
         "gstr_1_hsn_summary": [v for _, v in sorted(hsn_buckets.items())],
     }
+
+@transaction.atomic
+def cancel_invoice(
+    *,
+    tenant_id,
+    invoice_id,
+    reason: str = "",
+    actor=None,
+    request=None,
+) -> Invoice:
+    invoice = (
+        Invoice.objects.select_for_update()
+        .filter(id=invoice_id, tenant_id=tenant_id)
+        .first()
+    )
+    if not invoice:
+        raise ValueError("Invoice not found in your organization.")
+    if invoice.status == InvoiceStatus.CANCELLED:
+        raise ValueError("Invoice is already cancelled.")
+    if invoice.paid_amount > Decimal("0.00") or invoice.status == InvoiceStatus.PAID:
+        raise ValueError("Cannot cancel an invoice that already has recorded payments.")
+
+    previous_status = invoice.status
+    invoice.status = InvoiceStatus.CANCELLED
+    invoice.balance_due = Decimal("0.00")
+    invoice.save(update_fields=["status", "balance_due", "updated_at"])
+
+    record_audit_log(
+        action="billing.invoice.cancelled",
+        resource_type="Invoice",
+        resource_id=invoice.id,
+        actor=actor,
+        tenant_id=tenant_id,
+        branch_id=invoice.branch_id,
+        request=request,
+        metadata={
+            "invoice_number": invoice.invoice_number,
+            "previous_status": previous_status,
+            "reason": (reason or "").strip(),
+        },
+    )
+    return invoice

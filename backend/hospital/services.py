@@ -254,3 +254,60 @@ def schedule_or_complete_maintenance(
         metadata={"equipment_id": str(equipment.id), "status": status, "cost": str(cost_val)},
     )
     return log
+
+@transaction.atomic
+def set_equipment_status(
+    *,
+    tenant_id,
+    equipment_id,
+    new_status: str,
+    reason: str = "",
+    actor=None,
+    request=None,
+) -> MedicalEquipment:
+    equip = (
+        MedicalEquipment.objects.select_for_update()
+        .filter(id=equipment_id, tenant_id=tenant_id)
+        .first()
+    )
+    if not equip:
+        raise ValueError("Medical equipment not found in your organization.")
+
+    normalized = (new_status or "").strip().upper()
+    if normalized not in EquipmentStatus.values:
+        raise ValueError("Invalid equipment status.")
+
+    previous_status = equip.status
+    equip.status = normalized
+    equip.save(update_fields=["status", "updated_at"])
+
+    record_audit_log(
+        action="hospital.equipment.status_changed",
+        resource_type="MedicalEquipment",
+        resource_id=equip.id,
+        actor=actor,
+        tenant_id=tenant_id,
+        branch_id=equip.branch_id,
+        request=request,
+        metadata={
+            "asset_tag": equip.asset_tag,
+            "previous_status": previous_status,
+            "new_status": normalized,
+            "reason": (reason or "").strip(),
+        },
+    )
+    return equip
+
+
+def list_amc_expiring_equipment(*, tenant_id, within_days: int = 30, branch_id=None):
+    if not tenant_id:
+        return MedicalEquipment.objects.none()
+    cutoff = timezone.localdate() + timezone.timedelta(days=max(0, int(within_days)))
+    qs = MedicalEquipment.objects.filter(
+        tenant_id=tenant_id,
+        amc_expires_on__isnull=False,
+        amc_expires_on__lte=cutoff,
+    ).exclude(status=EquipmentStatus.RETIRED)
+    if branch_id:
+        qs = qs.filter(branch_id=branch_id)
+    return qs.order_by("amc_expires_on", "asset_tag")

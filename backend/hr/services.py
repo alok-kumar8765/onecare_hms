@@ -428,9 +428,11 @@ def generate_payroll_run(
         },
     )
 
+    # if run.status != PayrollRunStatus.DRAFT:
+    #     raise ValueError("Cannot regenerate finalized payroll.")
     if run.status != PayrollRunStatus.DRAFT:
-        raise ValueError("Cannot regenerate finalized payroll.")
-
+        raise ValueError("Cannot regenerate finalized or paid payroll.")
+    
     run.payslips.all().delete()
 
     staff_qs = StaffProfile.objects.filter(
@@ -491,6 +493,106 @@ def generate_payroll_run(
         metadata={
             "year": period_year,
             "month": period_month,
+            "total_net": str(run.total_net),
+        },
+    )
+
+    return run
+
+
+@transaction.atomic
+def finalize_payroll_run(
+    *,
+    tenant_id,
+    payroll_run_id,
+    actor=None,
+    request=None,
+) -> PayrollRun:
+    run = PayrollRun.objects.select_for_update().filter(
+        id=payroll_run_id,
+        tenant_id=tenant_id,
+    ).first()
+
+    if not run:
+        raise ValueError("Payroll run not found in your organization.")
+
+    if run.status != PayrollRunStatus.DRAFT:
+        raise ValueError("Only DRAFT payroll runs can be finalized.")
+
+    run.status = PayrollRunStatus.FINALIZED
+    run.finalized_at = timezone.now()
+
+    run.save(
+        update_fields=[
+            "status",
+            "finalized_at",
+            "updated_at",
+        ]
+    )
+
+    record_audit_log(
+        action="hr.payroll.finalized",
+        resource_type="PayrollRun",
+        resource_id=run.id,
+        actor=actor,
+        tenant_id=tenant_id,
+        branch_id=run.branch_id,
+        request=request,
+        metadata={
+            "year": run.period_year,
+            "month": run.period_month,
+            "total_net": str(run.total_net),
+        },
+    )
+
+    return run
+
+
+@transaction.atomic
+def mark_payroll_run_paid(
+    *,
+    tenant_id,
+    payroll_run_id,
+    actor=None,
+    request=None,
+) -> PayrollRun:
+    run = PayrollRun.objects.select_for_update().filter(
+        id=payroll_run_id,
+        tenant_id=tenant_id,
+    ).first()
+
+    if not run:
+        raise ValueError("Payroll run not found in your organization.")
+
+    if run.status != PayrollRunStatus.FINALIZED:
+        raise ValueError(
+            "Only FINALIZED payroll runs can be marked as PAID."
+        )
+
+    run.status = PayrollRunStatus.PAID
+
+    if not run.finalized_at:
+        run.finalized_at = timezone.now()
+
+    run.save(
+        update_fields=[
+            "status",
+            "finalized_at",
+            "updated_at",
+        ]
+    )
+
+    record_audit_log(
+        action="hr.payroll.paid",
+        resource_type="PayrollRun",
+        resource_id=run.id,
+        actor=actor,
+        tenant_id=tenant_id,
+        branch_id=run.branch_id,
+        request=request,
+        metadata={
+            "year": run.period_year,
+            "month": run.period_month,
             "total_net": str(run.total_net),
         },
     )

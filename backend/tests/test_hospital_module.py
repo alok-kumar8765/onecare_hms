@@ -80,3 +80,44 @@ def test_hospital_cross_tenant_equipment_rejected():
             asset_tag="XRAY-9",
             department=dept_a,
         )
+
+@pytest.mark.django_db
+def test_hospital_equipment_status_transition_and_amc_expiry_filter():
+    from datetime import timedelta
+    from django.utils import timezone
+    from hospital.services import list_amc_expiring_equipment, set_equipment_status
+
+    tenant = provision_tenant(name="AMC Test Hospital", slug="amc-test-hospital")
+    admin = User.objects.create_user(
+        username="amc_admin",
+        password="StrongPassword123!",
+        role=UserRole.HOSPITAL_ADMIN,
+        tenant_id=tenant.id,
+    )
+    today = timezone.localdate()
+    soon_equip = register_medical_equipment(
+        tenant_id=tenant.id,
+        name="Infusion Pump",
+        asset_tag="INF-01",
+        amc_expires_on=today + timedelta(days=15),
+        actor=admin,
+    )
+    later_equip = register_medical_equipment(
+        tenant_id=tenant.id,
+        name="MRI Scanner",
+        asset_tag="MRI-01",
+        amc_expires_on=today + timedelta(days=180),
+        actor=admin,
+    )
+
+    expiring = list(list_amc_expiring_equipment(tenant_id=tenant.id, within_days=30))
+    assert [e.id for e in expiring] == [soon_equip.id]
+
+    updated = set_equipment_status(
+        tenant_id=tenant.id,
+        equipment_id=later_equip.id,
+        new_status=EquipmentStatus.OUT_OF_SERVICE,
+        reason="Magnet quench inspection",
+        actor=admin,
+    )
+    assert updated.status == EquipmentStatus.OUT_OF_SERVICE

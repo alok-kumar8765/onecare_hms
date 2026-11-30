@@ -1,8 +1,10 @@
 # backend/hospital/api.py
-from rest_framework import generics, permissions
+from rest_framework import generics, permissions, status
 from rest_framework.exceptions import PermissionDenied, ValidationError
 from tenants.models import ModuleCode
 from tenants.services import is_module_enabled
+from rest_framework.response import Response
+from rest_framework.views import APIView
 from .models import Department, EquipmentMaintenanceLog, MedicalEquipment, Vendor
 from .serializers import (
     DepartmentSerializer,
@@ -16,6 +18,7 @@ from .services import (
     create_vendor,
     register_medical_equipment,
     schedule_or_complete_maintenance,
+    set_equipment_status,
 )
 
 
@@ -143,3 +146,23 @@ class EquipmentMaintenanceListCreateAPIView(HospitalAdminMixin, generics.ListCre
         except ValueError as exc:
             raise ValidationError({"detail": str(exc)})
         serializer.instance = log
+
+class EquipmentStatusAPIView(HospitalAdminMixin, APIView):
+    permission_classes = [permissions.IsAuthenticated]
+
+    def post(self, request, equipment_id):
+        if not can_manage_hospital_admin(request.user):
+            return Response({"detail": "Hospital administration permission required."}, status=status.HTTP_403_FORBIDDEN)
+        tenant_id = self.get_tenant_id()
+        try:
+            equip = set_equipment_status(
+                tenant_id=tenant_id,
+                equipment_id=equipment_id,
+                new_status=request.data.get("status", ""),
+                reason=request.data.get("reason", ""),
+                actor=request.user,
+                request=request,
+            )
+        except ValueError as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        return Response(MedicalEquipmentSerializer(equip).data, status=status.HTTP_200_OK)
