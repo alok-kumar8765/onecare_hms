@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Consolidated Patient Report — {{ doc.uhid }}</title>
+  <style>
+    body { font-family: Arial, sans-serif; color: #111827; margin: 24px; }
+    .header { border-bottom: 2px solid #111827; padding-bottom: 10px; margin-bottom: 16px; }
+    .section { margin-bottom: 18px; font-size: 13px; }
+    .section h3 { margin: 0 0 8px 0; font-size: 15px; border-bottom: 1px solid #d1d5db; padding-bottom: 4px; }
+    table { width: 100%; border-collapse: collapse; margin-top: 6px; }
+    th, td { border: 1px solid #d1d5db; padding: 7px; text-align: left; font-size: 12px; }
+    th { background: #f3f4f6; }
+    @media print { .no-print { display: none; } body { margin: 0; } }
+  </style>
+</head>
+<body>
+  <div class="no-print" style="margin-bottom: 14px;">
+    <button onclick="window.print()">Print Consolidated Report</button>
+    <a href="?format=json" style="margin-left: 10px;">JSON Payload</a>
+  </div>
+
+  <div class="header">
+    <h2 style="margin: 0;">Doctor Consolidated Patient Report</h2>
+    <div>Patient: <strong>{{ doc.full_name }}</strong> | UHID: <strong>{{ doc.uhid }}</strong> | Blood Group: <strong>{{ doc.blood_group or "-" }}</strong></div>
+    <div><strong>Allergies:</strong> {{ doc.allergies or "None recorded" }}</div>
+  </div>
+
+  <div class="section">
+    <h3>OPD Encounters & Prescriptions ({{ doc.opd_encounters|length }})</h3>
+    {% for enc in doc.opd_encounters %}
+    <div style="margin-bottom: 10px;">
+      <strong>{{ enc.encounter_date }}</strong> — Doctor: {{ enc.doctor or "Unassigned" }} | Diagnosis: {{ enc.diagnosis or "-" }}
+      <div>Complaint: {{ enc.chief_complaint }} {% if enc.vitals_summary %}| Vitals: {{ enc.vitals_summary }}{% endif %}</div>
+      {% for rx in enc.prescriptions %}
+      <div style="margin-left: 12px; margin-top: 4px;">
+        <em>Rx ({{ rx.prescribed_by or "-" }}):</em> {{ rx.advice }}
+        <ul>
+          {% for it in rx.items %}
+          <li>{{ it.medicine_name }} — {{ it.dosage }}, {{ it.frequency }}, {{ it.duration }} {% if it.instructions %}({{ it.instructions }}){% endif %}</li>
+          {% endfor %}
+        </ul>
+      </div>
+      {% endfor %}
+    </div>
+    {% else %}
+    <p>No OPD encounters found.</p>
+    {% endfor %}
+  </div>
+
+  <div class="section">
+    <h3>IPD Admissions ({{ doc.ipd_admissions|length }})</h3>
+    {% for adm in doc.ipd_admissions %}
+    <div style="margin-bottom: 8px;">
+      <strong>{{ adm.admission_number }}</strong> ({{ adm.status }}) — {{ adm.ward_name }} / {{ adm.bed_number }} | Reason: {{ adm.admission_reason }}
+      {% if adm.discharge_summary %}<div>Summary: {{ adm.discharge_summary }}</div>{% endif %}
+    </div>
+    {% else %}
+    <p>No IPD admissions found.</p>
+    {% endfor %}
+  </div>
+
+  <div class="section">
+    <h3>Laboratory Orders & Investigations ({{ doc.lab_orders|length }})</h3>
+    {% for ord in doc.lab_orders %}
+    <div style="margin-bottom: 8px;">
+      <strong>{{ ord.order_number }}</strong> ({{ ord.status }})
+      {% for item in ord.items %}
+      <div>· {{ item.test_code }} — {{ item.test_name }} ({{ item.unit or "-" }}, Ref: {{ item.reference_range or "-" }})</div>
+      {% endfor %}
+    </div>
+    {% else %}
+    <p>No laboratory orders found.</p>
+    {% endfor %}
+  </div>
+
+  {{ locked_footer() | safe }}
+</body>
+</html>

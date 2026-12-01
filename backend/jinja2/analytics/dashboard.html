@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>OneCare HMS — Analytics Overview</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen p-6">
+  <div class="max-w-6xl mx-auto space-y-6">
+    <div class="flex flex-wrap items-center justify-between gap-4 border-b border-slate-800 pb-4">
+      <div>
+        <p class="text-xs uppercase tracking-wider text-emerald-400 font-semibold">OneCare HMS · Operational Analytics</p>
+        <h1 class="text-xl font-bold text-white">Tenant Summary & KPIs</h1>
+      </div>
+      <div class="flex gap-2 text-xs">
+        <a href="?format=json" class="rounded-lg bg-slate-800 hover:bg-slate-700 px-3 py-2 text-emerald-300 font-semibold">JSON Summary</a>
+        <a href="{{ url('tenants-overview') }}" class="rounded-lg bg-slate-800 hover:bg-slate-700 px-3 py-2">Organization</a>
+        <a href="{{ url('accounts-logout') }}" class="rounded-lg bg-slate-800 hover:bg-slate-700 px-3 py-2">Sign Out</a>
+      </div>
+    </div>
+
+    {% if error %}
+    <div class="rounded-lg border border-rose-500/40 bg-rose-500/10 px-4 py-3 text-xs text-rose-200">{{ error }}</div>
+    {% endif %}
+
+    {% if summary %}
+    <div class="grid grid-cols-2 md:grid-cols-4 gap-4 text-xs">
+      <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
+        <div class="text-slate-400">Total Patients</div>
+        <div class="text-xl font-bold text-white mt-1">{{ summary.patients_total }}</div>
+      </div>
+      <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
+        <div class="text-slate-400">Today Appointments</div>
+        <div class="text-xl font-bold text-emerald-300 mt-1">{{ summary.today_appointments }}</div>
+      </div>
+      <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
+        <div class="text-slate-400">Month OPD Encounters</div>
+        <div class="text-xl font-bold text-white mt-1">{{ summary.month_opd_encounters }}</div>
+      </div>
+      <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
+        <div class="text-slate-400">Active IPD Admissions</div>
+        <div class="text-xl font-bold text-white mt-1">{{ summary.active_ipd_admissions }}</div>
+      </div>
+      <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
+        <div class="text-slate-400">Available Beds</div>
+        <div class="text-xl font-bold text-emerald-300 mt-1">{{ summary.available_beds }} / {{ summary.total_beds }}</div>
+      </div>
+      <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
+        <div class="text-slate-400">Pending Lab Orders</div>
+        <div class="text-xl font-bold text-white mt-1">{{ summary.pending_lab_orders }}</div>
+      </div>
+      <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
+        <div class="text-slate-400">Billed / Paid (₹)</div>
+        <div class="text-sm font-bold text-white mt-1">₹{{ summary.billed_total }} / ₹{{ summary.paid_total }}</div>
+      </div>
+      <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
+        <div class="text-slate-400">Month Pharmacy / Expenses (₹)</div>
+        <div class="text-sm font-bold text-white mt-1">₹{{ summary.monthly_pharmacy_sales }} / ₹{{ summary.monthly_expenses }}</div>
+      </div>
+    </div>
+    {% endif %}
+  </div>
+
+  {{ locked_footer() | safe }}
+</body>
+</html>

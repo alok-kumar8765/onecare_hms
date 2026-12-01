@@ -59,6 +59,8 @@ INSTALLED_APPS = [
     "billing",
     "hr",
     "hospital",
+    'analytics',
+    'integrations',
 ]
 
 

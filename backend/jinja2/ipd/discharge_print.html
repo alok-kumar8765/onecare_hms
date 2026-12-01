@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Discharge Summary — {{ doc.admission_number }}</title>
+  <style>
+    body { font-family: Arial, sans-serif; color: #111827; margin: 24px; }
+    .header { border-bottom: 2px solid #111827; padding-bottom: 10px; margin-bottom: 16px; }
+    .meta { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; font-size: 13px; margin-bottom: 16px; }
+    .section { margin-bottom: 16px; font-size: 13px; }
+    .section h3 { margin: 0 0 6px 0; font-size: 15px; border-bottom: 1px solid #d1d5db; padding-bottom: 4px; }
+    table { width: 100%; border-collapse: collapse; margin-top: 8px; }
+    th, td { border: 1px solid #d1d5db; padding: 7px; text-align: left; font-size: 12px; }
+    th { background: #f3f4f6; }
+    @media print { .no-print { display: none; } body { margin: 0; } }
+  </style>
+</head>
+<body>
+  <div class="no-print" style="margin-bottom: 14px;">
+    <button onclick="window.print()">Print Discharge Summary</button>
+    <a href="?format=json" style="margin-left: 10px;">JSON Payload</a>
+  </div>
+
+  <div class="header">
+    <h2 style="margin: 0;">IPD Patient Discharge Summary</h2>
+    <div>Admission #: <strong>{{ doc.admission_number }}</strong> | Status: <strong>{{ doc.status }}</strong></div>
+  </div>
+
+  <div class="meta">
+    <div><strong>Patient:</strong> {{ doc.patient_name }} ({{ doc.patient_uhid }})</div>
+    <div><strong>Allergies:</strong> {{ doc.allergies or "None recorded" }}</div>
+    <div><strong>Ward / Bed:</strong> {{ doc.ward_name }} / {{ doc.bed_number }} (Bed Released: {{ "Yes" if doc.bed_released else "No" }})</div>
+    <div><strong>Admitting Doctor:</strong> {{ doc.admitting_doctor or "N/A" }}</div>
+    <div><strong>Admitted At:</strong> {{ doc.admitted_at or "N/A" }}</div>
+    <div><strong>Discharged At:</strong> {{ doc.discharged_at or "In-Patient" }}</div>
+  </div>
+
+  <div class="section">
+    <h3>Admission Reason & Diagnosis</h3>
+    <p>{{ doc.admission_reason }}</p>
+  </div>
+
+  <div class="section">
+    <h3>Discharge Summary & Advice</h3>
+    <p>{{ doc.discharge_summary or "Pending final discharge summary." }}</p>
+  </div>
+
+  <div class="section">
+    <h3>Clinical Round Notes</h3>
+    {% for rn in doc.round_notes %}
+    <div style="margin-bottom: 8px;">
+      <strong>Vitals:</strong> {{ rn.vitals or "-" }} | <strong>Notes:</strong> {{ rn.clinical_notes }}
+      {% if rn.treatment_plan %}<div><strong>Plan:</strong> {{ rn.treatment_plan }}</div>{% endif %}
+    </div>
+    {% else %}
+    <p>No round notes recorded.</p>
+    {% endfor %}
+  </div>
+
+  <div class="section">
+    <h3>Billing & Ledger Summary</h3>
+    <div><strong>Subtotal:</strong> ₹{{ doc.subtotal_amount }} | <strong>GST:</strong> ₹{{ doc.gst_amount }} | <strong>Total:</strong> ₹{{ doc.total_amount }}</div>
+    {% if doc.billing_items %}
+    <table>
+      <thead>
+        <tr>
+          <th>Item</th>
+          <th>Qty</th>
+          <th>Unit Rate</th>
+          <th>GST %</th>
+          <th>Line Total</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for item in doc.billing_items %}
+        <tr>
+          <td>{{ item.description }}</td>
+          <td>{{ item.quantity }}</td>
+          <td>₹{{ item.unit_rate }}</td>
+          <td>{{ item.gst_rate_percent }}%</td>
+          <td>₹{{ item.line_total }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% endif %}
+  </div>
+
+  {{ locked_footer() | safe }}
+</body>
+</html>

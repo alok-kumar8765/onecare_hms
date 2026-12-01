@@ -1,33 +1,33 @@
 # OneCare HMS — Project Master
 
-- **Product:** OneCare HMS (Modular Multi-Tenant Healthcare Management ERP)
-- **Author & Maintainer:** Alok Kumar Kaushal (`@alok-kumar8765`)
-- **Primary Market:** India (INR currency, UHID patient identification, HSN/SAC line-item codes, GST calculation & CSV return exports, ABDM/DPDP-ready data isolation)
+- **Product:** OneCare HMS (Modular Multi-Tenant Healthcare Management ERP)[cite: 7]
+- **Author & Maintainer:** Alok Kumar Kaushal (`@alok-kumar8765`)[cite: 6, 8]
+- **Primary Market:** India (INR/GST workflows, UHID patient identification, HSN/SAC line-item codes, GST return summaries & CSV exports)[cite: 7, 8]
 - **Supported Deployment Presets (`DeploymentPreset`):**
-  1. `FULL_HOSPITAL` — Full Hospital Management (OPD, IPD, Wards/Beds, Pharmacy, Laboratory, Billing, HR, Hospital Assets)
-  2. `STANDALONE_CLINIC` — Standalone Clinic Management
-  3. `CLINIC_LAB` — Clinic + Laboratory
-  4. `CLINIC_PHARMACY` — Clinic + Pharmacy
-  5. `STANDALONE_PHARMACY` — Standalone Pharmacy
-  6. `STANDALONE_LABORATORY` — Standalone Laboratory
+  - `FULL_HOSPITAL` — Full Hospital Management[cite: 7, 26]
+  - `STANDALONE_CLINIC` — Standalone Clinic Management[cite: 7, 26]
+  - `CLINIC_LAB` — Clinic + Laboratory[cite: 26]
+  - `CLINIC_PHARMACY` — Clinic + Pharmacy[cite: 26]
+  - `STANDALONE_PHARMACY` — Standalone Pharmacy[cite: 7, 26]
+  - `STANDALONE_LAB` / `STANDALONE_LABORATORY` — Standalone Laboratory[cite: 7, 26]
 - **Backend & Web Stack:**
-  - Python `3.9.13+`, Django `4.2.30`, Django REST Framework
-  - Server-rendered Jinja2 templates (`backend/jinja2/`) with Tailwind CSS & Alpine.js
-  - Settings split into `config.settings.base`, `config.settings.dev`, and `config.settings.prod`
-- **Implemented Django Apps (`backend/`):**
-  - `accounts` — Custom `User`, `UserRole` RBAC, login lockout, TOTP 2FA + lockout, new-device detection/approval, WhatsApp OTP (single-use, 5-attempt lockout)
-  - `tenants` — `Tenant`, `Branch`, `ModuleEntitlement`, `PlatformAnnouncement`, Setup Wizard (`/tenants/setup-wizard/`), Super Admin console
-  - `licensing` — 7-day automatic trial (`installation_id`), anti-tamper monotonic clock rollback guard, `LicenseEnforcementMiddleware` (Patient-Data-Safe Restricted Mode), HMAC-SHA256 1-year signed license activation (`tools/generate_license_key.py`)
-  - `core` — Immutable `AuditLog`, tenant/branch scoping helpers, allergy checks, linked workflows (`core/linked_workflows.py`), HTML print payload builders (`core/print_summaries.py`), `backup_hms` management command + SHA-256 verification/restore, locked developer footer (`core/branding.py`)
-  - `clinic` — `Patient` (`(tenant_id, uhid)` unique), duplicate detection, branch alignment, Appointments, Encounters, Prescriptions, period-filtered reporting
-  - `billing` — GST Invoices, `InvoiceLineItem` (`hsn_sac_code`), partial/full payments with overpayment guard, `cancel_invoice` (blocks paid invoices), GST return summary & CSV export, HTML print view
-  - `pharmacy` — `Medicine`, `MedicineBatch`, atomic FEFO dispensing (`dispense_fefo_sale`), patient allergy blocking/override, `adjust_batch_stock`, 30-day expiring batch alerts (`list_expiring_batches`), sales CSV export
-  - `laboratory` — `LabTest`, `LabOrder`, `LabSample` barcode tracking, result entry, verification gate (`verify_lab_order`), report delivery, `reject_lab_order`, verified report print view, lab-to-invoice conversion
-  - `ipd` — `Ward`, `Bed`, pessimistic row-locked admissions (`select_for_update`), bed transfers, running ledger, safe discharge (`release_admission_bed_and_guard_discharge`)
-  - `hospital` — `Department`, `Vendor` (GSTIN), `MedicalEquipment`, maintenance logs, `set_equipment_status`, 30-day AMC expiry alerts (`list_amc_expiring_equipment`)
-  - `hr` — `StaffProfile`, `ShiftTemplate`, `DutyRoster`, `AttendanceRecord`, `LeaveRequest`, `PayrollRun` (`finalize_payroll_run`, `mark_payroll_run_paid`)
-- **Placeholder / Unimplemented App Stubs:**
-  - `analytics` — `models.py`/`views.py` exist; `api.py`, `serializers.py`, `services.py`, `urls.py` are currently 0-byte stubs
-  - `integrations` — All module files (`ai.py`, `payments.py`, `notifications.py`, `storage_backup.py`, etc.) are currently 0-byte stubs (mock providers live in respective domain services)
-- **Current Phase:** Phase 10 — Documentation Consolidation, CI/CD Automation, Docker/Nginx Production Infrastructure & Clinical Discharge/Doctor Consolidated Reports
-- **Verified Baseline:** 68 automated tests passing via `pytest`
+  - Python `3.9.13+`, Django `4.2.30` runtime in local test runs (`requirements/base.txt` specifies `Django>=5.0,<5.2`), Django REST Framework[cite: 8, 21]
+  - Server-rendered Jinja2 templates (`backend/jinja2/`) with Tailwind CSS, Alpine.js, and Chart.js[cite: 7, 24]
+  - Settings split into `config.settings.base`, `config.settings.dev`, and `config.settings.prod`[cite: 18, 19, 20]
+- **Implemented Modules (`backend/`):**
+  - `accounts` — Custom `User`, `UserRole` RBAC, login lockout, TOTP 2FA + lockout, new-device alerts, WhatsApp OTP[cite: 27]
+  - `tenants` — `Tenant`, `Branch`, `ModuleEntitlement`, `UserBranchAccess`, `PlatformAnnouncement`, setup wizard, and tenant provisioning[cite: 26]
+  - `licensing` — 7-day automatic trial (`installation_id`), anti-tamper monotonic clock rollback guard, `LicenseEnforcementMiddleware`, HMAC-SHA256 signed license activation (`tools/generate_license_key.py`)[cite: 4, 6, 35]
+  - `core` — `AuditLog`, `TenantContextMiddleware`, allergy checks, linked workflows, print summary builders, `backup_hms` with SHA-256 verification/restore, locked developer footer (`core/branding.py`)[cite: 4, 6, 24, 25, 40]
+  - `clinic` — `Patient` (`(tenant_id, uhid)` unique), duplicate detection, branch alignment, `Appointment`, `OPDEncounter`, `Prescription`, `PrescriptionItem`, period filtering & CSV export[cite: 28, 39]
+  - `billing` — `Invoice`, `InvoiceLineItem` (`hsn_sac_code`), `PaymentTransaction`, `ExpenseEntry`, payment/cancellation guards, GST return summary & CSV export, print view[cite: 29, 40]
+  - `pharmacy` — `Medicine`, `Supplier`, `MedicineBatch`, `PharmacySale`, `PharmacySaleItem`, `StockMovement`, atomic FEFO dispensing, allergy checks, batch stock adjustments, 30-day expiry alerts[cite: 30]
+  - `laboratory` — `LabTest`, `LabPackage`, `LabOrder`, `LabOrderItem`, `LabSample`, `LabResult`, sample collection, verification gate, order rejection, CSV export, verified report print view[cite: 32, 40]
+  - `ipd` — `Ward`, `Bed`, `IPDAdmission`, `IPDRoundNote`, `IPDBillingItem`, row-locked admissions (`select_for_update`), bed transfers, running ledger, safe discharge[cite: 31, 37, 38]
+  - `hospital` — `Department`, `Vendor`, `MedicalEquipment`, `EquipmentMaintenanceLog`, equipment status transitions, 30-day AMC expiry alerts[cite: 1, 33]
+  - `hr` — `ShiftTemplate`, `StaffProfile`, `DutyRoster`, `AttendanceRecord`, `LeaveRequest`, `PayrollRun`, `PayslipEntry`, payroll finalization & paid transitions[cite: 2, 34]
+- **Unimplemented Stubs / Gaps:**
+  - `analytics` and `integrations` helper modules (`api.py`, `serializers.py`, `services.py`, `urls.py`, `ai.py`, `notifications.py`, `payments.py`, `storage_backup.py`) have 0-byte stub files in the repository tree
+  - Some docs (`API_DOCUMENTATION.md`, `DATABASE_SCHEMA.md`, `DECISIONS.md`) and `deploy/*` files were initially 0 bytes prior to the documentation and infrastructure updates prepared in this session
+- **Current Phase:** Phase 10 — Documentation Consolidation, CI/CD, Docker/Nginx Infrastructure & Discharge / Doctor Consolidated Reports[cite: 4, 8]
+- **Latest Verified Check Baseline:** 68 `pytest` tests passing, `manage.py check --settings=config.settings.dev` (0 issues), `makemigrations --check --dry-run --settings=config.settings.dev` (no changes detected)

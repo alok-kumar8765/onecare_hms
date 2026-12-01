@@ -46,6 +46,8 @@ urlpatterns = [
     path("core/", include("core.urls")),
     path("hr/", include("hr.urls")),
     path("hospital/", include("hospital.urls")),
+    path("analytics/", include("analytics.urls")),  
+    path("integrations/", include("integrations.urls")),
 ]
 
 if settings.DEBUG:

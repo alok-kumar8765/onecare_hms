@@ -2,12 +2,13 @@
 from core.linked_workflows import create_invoice_from_ipd_admission
 from decimal import Decimal, InvalidOperation
 from django.contrib.auth.decorators import login_required
-from django.http import HttpResponse
+from django.http import HttpResponse, JsonResponse
 from django.shortcuts import render
 from clinic.models import Patient
 from tenants.models import ModuleCode
 from tenants.services import is_module_enabled
 from .models import Bed, BedStatus, IPDAdmission, Ward, WardType
+from core.print_summaries import build_discharge_summary_payload
 from .services import (
     add_ipd_billing_item,
     add_ipd_round_note,
@@ -193,3 +194,24 @@ def ipd_dashboard_view(request):
             "error": error,
         },
     )
+
+
+@login_required
+def ipd_discharge_report_view(request, admission_id):
+    tenant_id = (
+        getattr(request, "active_tenant_id", None)
+        or getattr(request.user, "tenant_id", None)
+    )
+    if not tenant_id:
+        return JsonResponse({"detail": "No tenant context found."}, status=403)
+    if not is_module_enabled(tenant_id, ModuleCode.IPD):
+        return render(request, "clinic/module_disabled.html", {"module_name": "Hospital & IPD Management"})
+
+    try:
+        payload = build_discharge_summary_payload(tenant_id=tenant_id, admission_id=admission_id)
+    except ValueError as exc:
+        return JsonResponse({"detail": str(exc)}, status=400)
+
+    if request.GET.get("format") == "json":
+        return JsonResponse(payload, default=str)
+    return render(request, "ipd/discharge_print.html", {"doc": payload})

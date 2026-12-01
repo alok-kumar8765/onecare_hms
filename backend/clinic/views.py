@@ -5,14 +5,14 @@ from django.contrib.auth import get_user_model
 from django.contrib.auth.decorators import login_required
 from django.db.models.functions import TruncMonth
 from django.db.models import Count
-from django.http import HttpResponse
+from django.http import HttpResponse, JsonResponse
 from django.shortcuts import redirect, render
 from accounts.models import UserRole
 from tenants.models import ModuleCode
-from core.print_summaries import build_prescription_print_payload
+from core.print_summaries import (build_prescription_print_payload,
+                                    build_doctor_consolidated_patient_report)
 from tenants.services import is_module_enabled
 from .models import Appointment, Patient
-from django.http import JsonResponse
 from .services import (
     create_opd_encounter_with_prescription,
     export_encounters_csv,
@@ -226,3 +226,33 @@ def prescription_print_view(request, prescription_id):
         #   return JsonResponse(payload, default=str)
         return JsonResponse(payload, json_dumps_params={"default": str})
     return render(request, "clinic/prescription_print.html", {"doc": payload})
+
+
+@login_required
+def doctor_patient_report_view(request, patient_id):
+    tenant_id = (
+        getattr(request, "active_tenant_id", None)
+        or getattr(request.user, "tenant_id", None)
+    )
+    if not tenant_id:
+        return JsonResponse({"detail": "No tenant context found."}, status=403)
+
+    role_val = (getattr(request.user, "role", "") or "").upper()
+    allowed_roles = {
+        "DOCTOR",
+        "HOSPITAL_ADMIN",
+        "HOSPITAL_OWNER",
+        "BRANCH_MANAGER",
+        "NURSE",
+    }
+    if not getattr(request.user, "is_superuser", False) and role_val not in allowed_roles:
+        return JsonResponse({"detail": "Clinical role permission required."}, status=403)
+
+    try:
+        payload = build_doctor_consolidated_patient_report(tenant_id=tenant_id, patient_id=patient_id)
+    except ValueError as exc:
+        return JsonResponse({"detail": str(exc)}, status=400)
+
+    if request.GET.get("format") == "json":
+        return JsonResponse(payload, default=str)
+    return render(request, "clinic/patient_report_print.html", {"doc": payload})
