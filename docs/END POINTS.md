@@ -1,5 +1,7 @@
-Health check endpoint: [http://127.0.0.1:8000/api/v1/health/](http://127.0.0.1:8000/api/v1/health/)
+# OneCare HMS — Key Endpoints Reference
 
-Login / 2FA & Security views: [http://127.0.0.1:8000/accounts/login/](http://127.0.0.1:8000/accounts/login/) and [http://127.0.0.1:8000/accounts/security/](http://127.0.0.1:8000/accounts/security/)
-
-Accounts REST API: [http://127.0.0.1:8000/api/v1/accounts/](http://127.0.0.1:8000/api/v1/accounts/)
+- **Home Redirect:** `http://127.0.0.1:8000/`
+- **API Health Check:** `http://127.0.0.1:8000/api/v1/health/`
+- **Django Admin:** `http://127.0.0.1:8000/admin/`
+- **Web Routes:** `/accounts/`, `/tenants/`, `/licensing/`, `/clinic/`, `/pharmacy/`, `/laboratory/`, `/ipd/`, `/billing/`, `/core/`, `/hr/`, `/hospital/`
+- **REST API v1 Prefixes:** `/api/v1/accounts/`, `/api/v1/tenants/`, `/api/v1/licensing/`, `/api/v1/clinic/`, `/api/v1/pharmacy/`, `/api/v1/laboratory/`, `/api/v1/ipd/`, `/api/v1/billing/`
