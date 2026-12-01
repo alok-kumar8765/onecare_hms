@@ -1,0 +1,408 @@
+
+<!-- backend/jinja2/hr/dashboard.html -->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+
+    <title>OneCare HMS — HR & Payroll Management</title>
+
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
+</head>
+
+<body
+    class="bg-slate-950 text-slate-100 min-h-screen p-6"
+    x-data="{ tab: 'payroll' }"
+>
+
+<div class="max-w-6xl mx-auto space-y-6">
+
+    <!-- HEADER -->
+
+    <div class="flex flex-wrap items-center justify-between gap-4 border-b border-slate-800 pb-4">
+
+        <div>
+            <p class="text-xs uppercase tracking-wider text-emerald-400 font-semibold">
+                OneCare HMS · HR Workspace
+            </p>
+
+            <h1 class="text-xl font-bold text-white">
+                Human Resources & Payroll Management
+            </h1>
+
+            <p class="text-xs text-slate-400 mt-1">
+                Payroll processing, finalization and payment tracking
+            </p>
+        </div>
+
+        <div class="flex flex-wrap gap-2 text-xs">
+
+            <a
+                href="{{ url('clinic-dashboard') }}"
+                class="rounded-lg bg-slate-800 hover:bg-slate-700 px-3 py-2"
+            >
+                Clinic
+            </a>
+
+            <a
+                href="{{ url('pharmacy-dashboard') }}"
+                class="rounded-lg bg-slate-800 hover:bg-slate-700 px-3 py-2"
+            >
+                Pharmacy
+            </a>
+
+            <a
+                href="{{ url('laboratory-dashboard') }}"
+                class="rounded-lg bg-slate-800 hover:bg-slate-700 px-3 py-2"
+            >
+                Laboratory
+            </a>
+
+            <a
+                href="{{ url('tenants-overview') }}"
+                class="rounded-lg bg-slate-800 hover:bg-slate-700 px-3 py-2"
+            >
+                Organization
+            </a>
+
+            <a
+                href="{{ url('accounts-security') }}"
+                class="rounded-lg bg-slate-800 hover:bg-slate-700 px-3 py-2"
+            >
+                Security
+            </a>
+
+            <a
+                href="{{ url('accounts-logout') }}"
+                class="rounded-lg bg-slate-800 hover:bg-slate-700 px-3 py-2"
+            >
+                Sign Out
+            </a>
+
+        </div>
+
+    </div>
+
+
+    <!-- FEEDBACK / ERROR -->
+
+    {% if feedback %}
+    <div class="rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-200">
+        {{ feedback }}
+    </div>
+    {% endif %}
+
+    {% if error %}
+    <div class="rounded-lg border border-rose-500/40 bg-rose-500/10 px-4 py-3 text-sm text-rose-200">
+        {{ error }}
+    </div>
+    {% endif %}
+
+
+    <!-- SUMMARY CARDS -->
+
+    <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+
+        <div class="rounded-xl border border-slate-800 bg-slate-900 p-5">
+
+            <p class="text-xs text-slate-400">
+                Total Payroll Runs
+            </p>
+
+            <h2 class="text-3xl font-bold text-white mt-2">
+                {{ payroll_runs|length }}
+            </h2>
+
+            <p class="text-xs text-slate-500 mt-2">
+                Available payroll records
+            </p>
+
+        </div>
+
+        <div class="rounded-xl border border-emerald-500/30 bg-slate-900 p-5">
+
+            <p class="text-xs text-emerald-300">
+                Payroll Management
+            </p>
+
+            <h2 class="text-xl font-bold text-white mt-2">
+                {% if can_manage_hr %}
+                    Authorized
+                {% else %}
+                    View Only
+                {% endif %}
+            </h2>
+
+            <p class="text-xs text-slate-500 mt-2">
+                {% if can_manage_hr %}
+                    You can manage payroll actions
+                {% else %}
+                    Payroll actions are restricted
+                {% endif %}
+            </p>
+
+        </div>
+
+    </div>
+
+
+    <!-- PAYROLL MANAGEMENT -->
+
+    <div class="rounded-xl border border-slate-800 bg-slate-900 p-5 space-y-4">
+
+        <div class="flex flex-wrap items-center justify-between gap-3">
+
+            <div>
+                <h2 class="text-sm font-bold text-white">
+                    Payroll Management
+                </h2>
+
+                <p class="text-xs text-slate-400 mt-1">
+                    Review, finalize and record payroll payments
+                </p>
+            </div>
+
+            <span class="rounded-full bg-slate-800 px-3 py-1 text-xs text-emerald-300">
+                {{ payroll_runs|length }} Payroll Runs
+            </span>
+
+        </div>
+
+
+        <!-- TABS -->
+
+        <div class="flex flex-wrap gap-4 border-b border-slate-800 pb-3">
+
+            <button
+                type="button"
+                @click="tab = 'payroll'"
+                :class="tab === 'payroll' ? 'text-emerald-400 font-semibold' : 'text-slate-400'"
+            >
+                All Payroll Runs
+            </button>
+
+            <button
+                type="button"
+                @click="tab = 'permissions'"
+                :class="tab === 'permissions' ? 'text-emerald-400 font-semibold' : 'text-slate-400'"
+            >
+                Access Information
+            </button>
+
+        </div>
+
+
+        <!-- PAYROLL LIST -->
+
+        <div x-show="tab === 'payroll'" class="space-y-3">
+
+            {% for run in payroll_runs %}
+
+            <div class="rounded-lg border border-slate-800 bg-slate-950 p-4 space-y-3">
+
+                <!-- PAYROLL INFORMATION -->
+
+                <div class="flex flex-wrap items-center justify-between gap-3">
+
+                    <div>
+
+                        <p class="font-semibold text-white">
+                            Payroll Period:
+                            {{ run.period_month }}/{{ run.period_year }}
+                        </p>
+
+                        <p class="text-xs text-slate-400 mt-1">
+                            Payroll Run ID: {{ run.id }}
+                        </p>
+
+                    </div>
+
+                    <span class="rounded-full bg-slate-800 px-3 py-1 text-xs text-emerald-300">
+                        {{ run.status }}
+                    </span>
+
+                </div>
+
+
+                <!-- PAYROLL ACTIONS -->
+
+                {% if can_manage_hr %}
+
+                <div class="flex flex-wrap gap-2 border-t border-slate-800 pt-3">
+
+                    <!-- FINALIZE PAYROLL -->
+
+                    <form method="post" class="inline">
+
+                        {{ csrf_input }}
+
+                        <input
+                            type="hidden"
+                            name="action"
+                            value="finalize_payroll"
+                        />
+
+                        <input
+                            type="hidden"
+                            name="payroll_run_id"
+                            value="{{ run.id }}"
+                        />
+
+                        <button
+                            type="submit"
+                            onclick="return confirm('Are you sure you want to finalize this payroll run?');"
+                            class="rounded-lg bg-amber-600 hover:bg-amber-500 px-4 py-2 text-xs font-semibold text-white"
+                        >
+                            Finalize Payroll
+                        </button>
+
+                    </form>
+
+
+                    <!-- MARK PAID -->
+
+                    <form method="post" class="inline">
+
+                        {{ csrf_input }}
+
+                        <input
+                            type="hidden"
+                            name="action"
+                            value="mark_payroll_paid"
+                        />
+
+                        <input
+                            type="hidden"
+                            name="payroll_run_id"
+                            value="{{ run.id }}"
+                        />
+
+                        <button
+                            type="submit"
+                            onclick="return confirm('Confirm that this payroll has been paid?');"
+                            class="rounded-lg bg-emerald-600 hover:bg-emerald-500 px-4 py-2 text-xs font-semibold text-white"
+                        >
+                            Mark Paid
+                        </button>
+
+                    </form>
+
+                </div>
+
+                {% else %}
+
+                <div class="border-t border-slate-800 pt-3">
+
+                    <p class="text-xs text-slate-500">
+                        You do not have permission to modify this payroll.
+                    </p>
+
+                </div>
+
+                {% endif %}
+
+            </div>
+
+            {% else %}
+
+            <div class="rounded-lg bg-slate-950 p-6 text-center">
+
+                <p class="text-slate-300 font-semibold">
+                    No Payroll Records Found
+                </p>
+
+                <p class="text-xs text-slate-500 mt-2">
+                    Payroll runs will appear here once they are created.
+                </p>
+
+            </div>
+
+            {% endfor %}
+
+        </div>
+
+
+        <!-- ACCESS INFORMATION -->
+
+        <div x-show="tab === 'permissions'" class="space-y-3">
+
+            <div class="rounded-lg border border-slate-800 bg-slate-950 p-4">
+
+                <h3 class="text-sm font-semibold text-white">
+                    Payroll Access
+                </h3>
+
+                {% if can_manage_hr %}
+
+                <div class="mt-3 rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-3">
+
+                    <p class="text-xs font-semibold text-emerald-300">
+                        Payroll Management Enabled
+                    </p>
+
+                    <p class="text-xs text-slate-400 mt-1">
+                        Your account has permission to access payroll management controls.
+                    </p>
+
+                </div>
+
+                {% else %}
+
+                <div class="mt-3 rounded-lg border border-amber-500/30 bg-amber-500/10 p-3">
+
+                    <p class="text-xs font-semibold text-amber-300">
+                        Read-Only Access
+                    </p>
+
+                    <p class="text-xs text-slate-400 mt-1">
+                        Your account cannot finalize payroll or mark payroll as paid.
+                        Contact an authorized HR administrator for access.
+                    </p>
+
+                </div>
+
+                {% endif %}
+
+            </div>
+
+            <div class="rounded-lg border border-slate-800 bg-slate-950 p-4">
+
+                <h3 class="text-sm font-semibold text-white">
+                    Available Payroll Actions
+                </h3>
+
+                <ul class="mt-3 space-y-2 text-xs text-slate-400">
+
+                    <li>
+                        <span class="text-amber-300 font-semibold">
+                            Finalize Payroll:
+                        </span>
+                        Finalize an eligible payroll run.
+                    </li>
+
+                    <li>
+                        <span class="text-emerald-300 font-semibold">
+                            Mark Paid:
+                        </span>
+                        Record payment for an eligible finalized payroll run.
+                    </li>
+
+                </ul>
+
+            </div>
+
+        </div>
+
+    </div>
+
+</div>
+
+
+<!-- LOCKED FOOTER: UNCHANGED -->
+
+{{ locked_footer() | safe }}
+
+</body>
+</html>

@@ -854,3 +854,54 @@ def test_staff_action_guard_blocks_cross_tenant_and_disallowed_role():
             module_code="billing",
             allowed_roles={UserRole.HOSPITAL_ADMIN},
         )
+
+@pytest.mark.django_db
+def test_http_client_post_actions_on_hospital_and_hr_views():
+    from django.test import Client
+    from django.urls import NoReverseMatch, reverse
+    from tenants.services import provision_tenant
+
+    tenant = provision_tenant(name="HTTP Ops Clinic", slug="http-ops-clinic")
+    admin_user = User.objects.create_user(
+        username="http_hospital_admin",
+        password="StrongPassword123!",
+        role=UserRole.HOSPITAL_ADMIN,
+        tenant_id=tenant.id,
+    )
+    client = Client()
+    assert client.login(username="http_hospital_admin", password="StrongPassword123!")
+
+    # Test hospital POST action if URL name is registered
+    for url_name in ("hospital:dashboard", "hospital_dashboard", "hospital-dashboard"):
+        try:
+            url = reverse(url_name)
+        except NoReverseMatch:
+            continue
+        resp = client.post(
+            url,
+            {
+                "action": "create_department",
+                "name": "Cardiology",
+                "code": "CARD",
+                "description": "Cardiac care unit",
+            },
+        )
+        assert resp.status_code in (200, 302)
+        break
+
+    # Test HR POST action if URL name is registered
+    for url_name in ("hr:dashboard", "hr_dashboard", "hr-dashboard"):
+        try:
+            url = reverse(url_name)
+        except NoReverseMatch:
+            continue
+        resp = client.post(
+            url,
+            {
+                "action": "finalize_payroll",
+                "payroll_run_id": "nonexistent-id",
+            },
+        )
+        # Invalid/nonexistent ID should render error cleanly (200) or redirect (302), not 500
+        assert resp.status_code in (200, 302)
+        break

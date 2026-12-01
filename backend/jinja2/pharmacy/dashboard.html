@@ -59,16 +59,16 @@
     </div>
 
 
-    <!-- SUCCESS / ERROR MESSAGES -->
+    <!-- SHARED FEEDBACK / ERROR BANNERS -->
 
     {% if feedback %}
-    <div class="rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-4 py-3 text-xs text-emerald-200">
+    <div class="mb-4 rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-200">
         {{ feedback }}
     </div>
     {% endif %}
 
     {% if error %}
-    <div class="rounded-lg border border-rose-500/40 bg-rose-500/10 px-4 py-3 text-xs text-rose-200">
+    <div class="mb-4 rounded-lg border border-rose-500/40 bg-rose-500/10 px-4 py-3 text-sm text-rose-200">
         {{ error }}
     </div>
     {% endif %}
@@ -82,7 +82,7 @@
 
             <div>
                 <h2 class="text-sm font-bold text-amber-300">
-                    AMC / Medicine Expiry Alerts
+                    Medicine Expiry Alerts
                 </h2>
 
                 <p class="text-xs text-slate-400 mt-1">
@@ -103,14 +103,12 @@
             <table class="w-full text-xs text-left">
 
                 <thead class="text-slate-400 border-b border-slate-800">
-
                     <tr>
                         <th class="py-3 px-2">Medicine</th>
                         <th class="py-3 px-2">Batch Number</th>
                         <th class="py-3 px-2">Expiry Date</th>
                         <th class="py-3 px-2">Available Stock</th>
                     </tr>
-
                 </thead>
 
                 <tbody>
@@ -160,7 +158,7 @@
 
     <form
         method="get"
-        class="bg-slate-900 border border-slate-800 rounded-xl p-4 flex gap-3 text-xs"
+        class="bg-slate-900 border border-slate-800 rounded-xl p-4 flex flex-wrap gap-3 text-xs"
     >
 
         <input
@@ -168,7 +166,7 @@
             name="q"
             value="{{ query }}"
             placeholder="Search by medicine brand, generic name, or salt composition..."
-            class="flex-1 rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 text-white"
+            class="flex-1 min-w-0 rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 text-white"
         />
 
         <button
@@ -267,11 +265,8 @@
             </div>
 
             <label class="flex items-center gap-2 text-slate-400">
-
                 <input type="checkbox" name="is_controlled_drug" />
-
                 Controlled / Schedule audit item
-
             </label>
 
             <button
@@ -415,7 +410,10 @@
                         Adjust Batch Stock
                     </p>
 
-                    <form method="post" class="grid grid-cols-1 md:grid-cols-4 gap-2">
+                    <form
+                        method="post"
+                        class="grid grid-cols-1 md:grid-cols-4 gap-2"
+                    >
 
                         {{ csrf_input }}
 
@@ -435,7 +433,8 @@
                             type="number"
                             name="quantity_delta"
                             required
-                            placeholder="+10 or -5"
+                            step="1"
+                            placeholder="Delta (e.g. -5 or +10)"
                             class="rounded bg-slate-900 border border-slate-700 px-3 py-2 text-white"
                         />
 
@@ -452,7 +451,7 @@
                             onclick="return confirm('Confirm this stock adjustment?');"
                             class="rounded-lg bg-amber-600 hover:bg-amber-500 px-3 py-2 font-semibold text-white"
                         >
-                            Update Stock
+                            Adjust Stock
                         </button>
 
                     </form>
@@ -512,6 +511,9 @@
     </div>
 
 </div>
+
+
+<!-- LOCKED FOOTER: UNCHANGED -->
 
 {{ locked_footer() | safe }}
 
