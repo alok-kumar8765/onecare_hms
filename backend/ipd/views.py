@@ -213,5 +213,5 @@ def ipd_discharge_report_view(request, admission_id):
         return JsonResponse({"detail": str(exc)}, status=400)
 
     if request.GET.get("format") == "json":
-        return JsonResponse(payload, default=str)
+        return JsonResponse(payload, json_dumps_params={"default": str})
     return render(request, "ipd/discharge_print.html", {"doc": payload})
