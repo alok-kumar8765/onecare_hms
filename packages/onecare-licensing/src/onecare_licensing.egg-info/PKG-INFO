@@ -1,0 +1,10 @@
+Metadata-Version: 2.4
+Name: onecare-licensing
+Version: 0.1.0
+Summary: Reusable Ed25519 license signing, verification, and non-blocking policy package
+Requires-Python: >=3.9
+Requires-Dist: cryptography>=41.0.0
+Provides-Extra: django
+Requires-Dist: django>=4.2; extra == "django"
+Provides-Extra: dev
+Requires-Dist: pytest>=7.0; extra == "dev"
